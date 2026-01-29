@@ -1,0 +1,317 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>DAHAB BUSES</title>
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+<!-- Tailwind -->
+<script src="https://cdn.tailwindcss.com"></script>
+
+<!-- jsPDF -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.5.29/jspdf.plugin.autotable.min.js"></script>
+
+<!-- SheetJS -->
+<script src="https://cdn.sheetjs.com/xlsx-latest/package/dist/xlsx.full.min.js"></script>
+
+<!-- Firebase Compat SDK -->
+<script src="https://www.gstatic.com/firebasejs/9.22.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.22.2/firebase-database-compat.js"></script>
+
+</head>
+<body class="bg-gray-100 min-h-screen flex flex-col items-center p-3">
+
+<div class="bg-white w-full max-w-4xl rounded-2xl shadow-lg p-5 mt-5">
+
+<h1 class="text-3xl font-bold text-center mb-2">DAHAB BUSES</h1>
+
+<!-- Admin Login -->
+<div id="loginDiv" class="p-4 border rounded-lg bg-gray-50 mb-5 w-full max-w-md mx-auto">
+  <h2 class="text-xl font-bold mb-2 text-center">Admin Login</h2>
+  <form id="loginForm" class="space-y-2">
+    <input id="username" placeholder="Username" class="w-full p-2 border rounded-lg" required>
+    <input id="password" type="password" placeholder="Password" class="w-full p-2 border rounded-lg" required>
+    <button class="w-full bg-blue-600 text-white p-2 rounded-lg">Login</button>
+  </form>
+  <p id="loginError" class="text-red-500 mt-2 hidden"></p>
+</div>
+
+<!-- User Booking -->
+<div id="userDiv" class="mb-6 border p-4 rounded-lg bg-gray-50 w-full">
+  <h2 class="text-xl font-bold mb-2">User Booking</h2>
+  <select id="busSelect" class="w-full mb-4 p-2 border rounded-lg">
+    <option>Bus 1 zain</option>
+    <option>Bus 2 zain</option>
+    <option>Bus 3 golden europe</option>
+    <option>Bus 4 penguien & roots</option>
+  </select>
+
+  <div id="seats" class="grid grid-cols-5 gap-2 mb-4 justify-center"></div>
+
+  <form id="bookingForm" class="space-y-2">
+    <input id="name" required placeholder="Name" class="w-full p-2 border rounded-lg">
+    <input id="phone" required placeholder="Phone Number" class="w-full p-2 border rounded-lg">
+    <input id="seatNumber" readonly placeholder="Seat Number" class="w-full p-2 border rounded-lg bg-gray-100">
+
+    <button class="w-full bg-blue-600 text-white p-2 rounded-lg">
+      Confirm Booking
+    </button>
+  </form>
+
+  <div id="confirmation" class="hidden mt-4 p-4 bg-green-100 rounded-lg text-center">
+    <p id="confirmText" class="mb-3 font-semibold"></p>
+    <button id="downloadBtn" class="bg-green-600 text-white px-4 py-2 rounded-lg" style="display:none">
+      Download PDF Ticket
+    </button>
+  </div>
+</div>
+
+<!-- Admin Panel -->
+<div id="adminPanel" class="hidden w-full">
+  <div class="text-right mb-3">
+    <button id="logoutBtn" class="bg-blue-600 text-white px-3 py-1 rounded-lg">Logout</button>
+  </div>
+  <button id="exportExcelBtn" class="mb-3 bg-green-600 text-white px-4 py-2 rounded-lg">Export to Excel</button>
+  <table class="w-full border">
+    <thead class="bg-gray-200">
+      <tr>
+        <th class="p-2 border">Name</th>
+        <th class="p-2 border">Phone</th>
+        <th class="p-2 border">Bus</th>
+        <th class="p-2 border">Seat</th>
+        <th class="p-2 border">Action</th>
+      </tr>
+    </thead>
+    <tbody id="adminTable"></tbody>
+  </table>
+</div>
+
+<script>
+// Firebase config
+const firebaseConfig = {
+  apiKey: "AIzaSyDgW8BzdRnSh_HdPrgIpfJUK1z5uSG_n8I",
+  authDomain: "dahabbusses.firebaseapp.com",
+  databaseURL: "https://dahabbusses-default-rtdb.firebaseio.com",
+  projectId: "dahabbusses",
+  storageBucket: "dahabbusses.firebasestorage.app",
+  messagingSenderId: "210432831969",
+  appId: "1:210432831969:web:93617fc6c508aa507062a0",
+  measurementId: "G-R88KFE3Q28"
+};
+firebase.initializeApp(firebaseConfig);
+const db = firebase.database();
+
+// Variables
+let selectedSeat = null;
+let lastTicket = null;
+let allBookings = {}; // ✅ تخزين كل الحجوزات هنا
+
+// Elements
+const seatsDiv = document.getElementById("seats");
+const seatInput = document.getElementById("seatNumber");
+const busSelect = document.getElementById("busSelect");
+const confirmation = document.getElementById("confirmation");
+const confirmText = document.getElementById("confirmText");
+const downloadBtn = document.getElementById("downloadBtn");
+const bookingForm = document.getElementById("bookingForm");
+const loginForm = document.getElementById("loginForm");
+const loginDiv = document.getElementById("loginDiv");
+const userDiv = document.getElementById("userDiv");
+const adminPanel = document.getElementById("adminPanel");
+const adminTable = document.getElementById("adminTable");
+const exportExcelBtn = document.getElementById("exportExcelBtn");
+const logoutBtn = document.getElementById("logoutBtn");
+
+// Functions
+function renderSeats(bookedSeats){
+  seatsDiv.innerHTML = "";
+  const bus = busSelect.value;
+
+  const layout = [
+    [1,2,null,3,4],
+    [5,6,null,7,8],
+    [9,10,null,11,12],
+    [13,14,null,15,16],
+    [17,18,null,19,20],
+    [21,22,null,null,null],
+    [23,24,null,null,null],
+    [25,26,null,27,28],
+    [29,30,null,31,32],
+    [33,34,null,35,36],
+    [37,38,null,39,40],
+    [41,42,null,43,44],
+    [45,46,47,48,49]
+  ];
+
+  seatsDiv.className = "grid grid-cols-5 gap-2 mb-4 justify-center";
+
+  layout.forEach(row=>{
+    row.forEach(i=>{
+      if(i===null){
+        const space = document.createElement("div");
+        seatsDiv.appendChild(space);
+        return;
+      }
+
+      const btn = document.createElement("button");
+      btn.textContent = i;
+      btn.id = `seatBtn${i}`;
+      btn.className = "p-2 rounded-lg font-bold text-white";
+
+      if(bookedSeats.includes(i)){
+        btn.classList.add("bg-red-500");
+        btn.disabled = true;
+      } else {
+        btn.classList.add("bg-green-500");
+        btn.onclick = ()=>{
+          if(selectedSeat && selectedSeat!==i){
+            const prevBtn = document.getElementById(`seatBtn${selectedSeat}`);
+            if(prevBtn) prevBtn.classList.replace("bg-blue-500","bg-green-500");
+          }
+          selectedSeat = i;
+          seatInput.value = i;
+          btn.classList.replace("bg-green-500","bg-blue-500");
+        };
+      }
+
+      seatsDiv.appendChild(btn);
+    });
+  });
+}
+
+// Fetch bookings from Firebase
+function fetchBookings(){
+  db.ref("bookings").on("value", snapshot=>{
+    allBookings = snapshot.val() || {};
+    updateSeatsForSelectedBus();
+    renderAdmin(allBookings);
+  });
+}
+
+// ✅ تحديث الكراسي حسب الباص المختار فقط
+function updateSeatsForSelectedBus(){
+  const bus = busSelect.value;
+  const bookedSeatsForThisBus = Object.values(allBookings)
+    .filter(b => b.bus === bus)
+    .map(b => b.seat);
+
+  renderSeats(bookedSeatsForThisBus);
+}
+
+// Render Admin Table
+function renderAdmin(bookings){
+  adminTable.innerHTML="";
+  Object.entries(bookings).forEach(([key,b])=>{
+    const tr = document.createElement("tr");
+    tr.innerHTML=`
+      <td class="p-2 border">${b.name}</td>
+      <td class="p-2 border">${b.phone}</td>
+      <td class="p-2 border">${b.bus}</td>
+      <td class="p-2 border">${b.seat}</td>
+      <td class="p-2 border text-center">
+        <button class="bg-red-500 text-white px-2 py-1 rounded" onclick="deleteBooking('${key}')">Delete</button>
+      </td>
+    `;
+    adminTable.appendChild(tr);
+  });
+}
+
+// Delete Booking
+function deleteBooking(key){
+  db.ref("bookings/"+key).remove();
+}
+
+// Booking Form Submit
+bookingForm.onsubmit = e=>{
+  e.preventDefault();
+  const name = bookingForm.name.value.trim();
+  const phone = bookingForm.phone.value.trim();
+  const seat = +seatInput.value;
+  const bus = busSelect.value;
+  if(!seat) return alert("Please select a seat");
+
+  db.ref("bookings").orderByChild("phone").equalTo(phone).once("value", snapshot=>{
+    if(snapshot.exists()){
+      alert("Only one seat per phone number allowed");
+      return;
+    }
+    db.ref("bookings").push({name,phone,seat,bus});
+    lastTicket={name,phone,seat,bus};
+    confirmText.textContent=`Booking Confirmed ✔️ Bus ${bus} - Seat ${seat}`;
+    confirmation.classList.remove("hidden");
+    downloadBtn.style.display="inline-block";
+    bookingForm.reset();
+    seatInput.value="";
+    selectedSeat=null;
+  });
+};
+
+// Download PDF
+downloadBtn.onclick=()=>{
+  if(!lastTicket) return;
+  const { jsPDF } = window.jspdf;
+  const doc = new jsPDF();
+  doc.setFontSize(18);
+  doc.text("DAHAB BUSES - TICKET",105,40,{align:"center"});
+  doc.autoTable({
+    startY:50,
+    body:[
+      ["Name",lastTicket.name],
+      ["Phone",lastTicket.phone],
+      ["Bus",lastTicket.bus],
+      ["Seat",lastTicket.seat],
+    ]
+  });
+  doc.save(`DAHAB_BUSSES_Seat_${lastTicket.seat}.pdf`);
+};
+
+// Admin Login
+loginForm.onsubmit=e=>{
+  e.preventDefault();
+  const username=document.getElementById("username").value.trim();
+  const password=document.getElementById("password").value;
+  if(username==="admin" && password==="Roza by3ml 1 m3 seif"){
+    loginDiv.classList.add("hidden");
+    userDiv.classList.add("hidden");
+    adminPanel.classList.remove("hidden");
+    downloadBtn.style.display="none";
+  } else {
+    document.getElementById("loginError").textContent="Incorrect username or password";
+    document.getElementById("loginError").classList.remove("hidden");
+  }
+};
+
+// Export Excel
+exportExcelBtn.onclick = ()=>{
+  db.ref("bookings").once("value").then(snapshot=>{
+    const data = snapshot.val();
+    if(!data){ alert("No bookings to export"); return; }
+    const wb = XLSX.utils.book_new();
+    const ws_data=[["Name","Phone","Bus","Seat"]];
+    Object.values(data).forEach(b=> ws_data.push([b.name,b.phone,b.bus,b.seat]));
+    const ws = XLSX.utils.aoa_to_sheet(ws_data);
+    XLSX.utils.book_append_sheet(wb, ws, "Bookings");
+    XLSX.writeFile(wb,"DAHAB_Buses_Bookings.xlsx");
+  });
+};
+
+// Logout
+logoutBtn.onclick = ()=>{
+  adminPanel.classList.add("hidden");
+  loginDiv.classList.remove("hidden");
+  userDiv.classList.remove("hidden");
+};
+
+// Bus change
+busSelect.onchange=()=>{
+  seatInput.value="";
+  selectedSeat=null;
+  updateSeatsForSelectedBus(); // ✅ إعادة رسم الكراسي حسب الباص الجديد
+};
+
+// Fetch bookings realtime
+fetchBookings();
+</script>
+</body>
+</html>
